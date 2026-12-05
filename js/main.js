@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Loan Anchor Financing Brokers LLC - Main Frontend Script
  * Handles mobile navigation, AJAX forms, FAQ accordions, certification slider, and UI interactivity.
  */
@@ -7,9 +7,8 @@
   'use strict';
 
   var TARGET_EMAIL = 'info@loananchor.ae';
-  var PRIMARY_ENDPOINT = 'https://formsubmit.co/ajax/' + TARGET_EMAIL;
-  var FALLBACK_ENDPOINT = 'send-enquiry.php';
-  var PHONE = '0525221369';
+  var ENQUIRY_ENDPOINT = 'send-enquiry.php';
+  var PHONE = '+971 52 522 1369';
 
   /* ==========================================================================
      1. Mobile Navigation Toggle
@@ -53,31 +52,53 @@
      2. Reusable AJAX Form Handler (Home Enquiry & Contact Form)
      ========================================================================== */
   function initForms() {
-    var forms = document.querySelectorAll('form[data-ajax-form="true"], form#enquiry, form#contact-form');
+    var forms = document.querySelectorAll('form[data-ajax-form="true"], form#enquiry, form#mobile-enquiry, form#contact-form');
 
     forms.forEach(function (form) {
       var statusBox = form.querySelector('.form-status') || form.querySelector('#ok');
       var submitBtn = form.querySelector('button[type="submit"]');
       var defaultBtnText = submitBtn ? submitBtn.innerHTML : 'Submit';
+      var endpoint = form.getAttribute('action') || ENQUIRY_ENDPOINT;
+
+      function setStatus(ok, text) {
+        if (!statusBox) return;
+        statusBox.textContent = text;
+        if (ok) {
+          statusBox.className = 'form-status text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 p-3 rounded-md mt-3 block text-center';
+        } else {
+          statusBox.className = 'form-status text-xs font-semibold text-red-600 bg-red-50 border border-red-200 p-3 rounded-md mt-3 block text-center';
+        }
+        statusBox.style.display = 'block';
+      }
+
+      function resetButton() {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = defaultBtnText;
+        }
+      }
 
       form.addEventListener('submit', function (e) {
         e.preventDefault();
 
         // Validation
         var isValid = true;
-        var requiredInputs = form.querySelectorAll('[required]');
+        var fields = form.querySelectorAll('input:not([type="hidden"]), select, textarea');
 
-        requiredInputs.forEach(function (field) {
+        fields.forEach(function (field) {
+          if (field.name === 'website') return; // skip honeypot
           var val = field.value.trim();
+          var isRequired = field.hasAttribute('required');
           var fieldValid = true;
 
-          if (val === '') {
+          if (isRequired && val === '') {
             fieldValid = false;
-          } else if (field.type === 'email') {
+          } else if (val !== '' && field.type === 'email') {
             var emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
             fieldValid = emailPattern.test(val);
-          } else if (field.type === 'tel') {
-            fieldValid = val.length >= 7;
+          } else if (val !== '' && field.type === 'tel') {
+            var digits = val.replace(/\D/g, '');
+            fieldValid = digits.length >= 7;
           }
 
           if (!fieldValid) {
@@ -91,11 +112,7 @@
         });
 
         if (!isValid) {
-          if (statusBox) {
-            statusBox.textContent = 'Please fill in all required fields accurately.';
-            statusBox.className = 'form-status text-xs font-semibold text-red-600 bg-red-50 p-2.5 rounded-md mt-3 block text-center';
-            statusBox.style.display = 'block';
-          }
+          setStatus(false, 'Please fill in all required fields accurately.');
           return;
         }
 
@@ -110,150 +127,61 @@
 
         var formData = new FormData(form);
 
-        var nameVal = (formData.get('name') || '').toString().trim();
-        var emailVal = (formData.get('email') || '').toString().trim();
-        var phoneVal = (formData.get('phone') || '').toString().trim();
-        var salaryVal = (formData.get('salary') || '').toString().trim();
-        var serviceVal = (formData.get('service') || 'General Financing Inquiry').toString().trim();
-        var messageVal = (formData.get('message') || '').toString().trim();
-
-        if (salaryVal) {
-          messageVal = 'Salary / Income: ' + salaryVal + (messageVal ? '\n' + messageVal : '');
-        }
-
-        // Construct structured payload for direct email delivery
-        var payload = {
-          name: nameVal,
-          email: emailVal || 'client-enquiry@loananchor.ae',
-          phone: phoneVal,
-          salary: salaryVal,
-          service: serviceVal,
-          message: messageVal || ('Consultation enquiry for ' + serviceVal),
-          _subject: 'New Loan Anchor Enquiry - ' + serviceVal + ' (' + nameVal + ')',
-          _template: 'table',
-          _captcha: 'false',
-          _replyto: emailVal || 'info@loananchor.ae'
-        };
-
-        function resetButton() {
-          if (submitBtn) {
-            submitBtn.disabled = false;
-            submitBtn.innerHTML = defaultBtnText;
+        fetch(endpoint, {
+          method: 'POST',
+          body: formData,
+          headers: {
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
           }
-        }
-
-        function handleSuccess(msg) {
-          // Prevent raw FormSubmit system messages (e.g. activation prompts) from confusing the user
-          var userMessage = 'Thank you! Your enquiry has been received. Our team will contact you shortly.';
-          if (msg && typeof msg === 'string' && msg.indexOf('Activation') === -1 && msg.indexOf('activate') === -1 && msg.indexOf('FormSubmit') === -1) {
-            userMessage = msg;
-          }
-          if (statusBox) {
-            statusBox.textContent = userMessage;
-            statusBox.className = 'form-status text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 p-3 rounded-md mt-3 block text-center';
-            statusBox.style.display = 'block';
-          }
-          form.reset();
-          resetButton();
-
-          // Report asynchronously to local PHP backend if available to persist in enquiries.log
-          try {
-            fetch(FALLBACK_ENDPOINT, {
-              method: 'POST',
-              body: formData
-            }).catch(function () { });
-          } catch (err) { }
-        }
-
-        function handleFailure() {
-          if (statusBox) {
-            statusBox.textContent = 'Unable to send enquiry. Please contact us directly at ' + PHONE + ' or info@loananchor.ae.';
-            statusBox.className = 'form-status text-xs font-semibold text-red-600 bg-red-50 border border-red-200 p-3 rounded-md mt-3 block text-center';
-            statusBox.style.display = 'block';
-          }
-          resetButton();
-        }
-
-        function submitNativeFormSubmit() {
-          form.action = 'https://formsubmit.co/' + TARGET_EMAIL;
-          form.method = 'POST';
-          var nextField = form.querySelector('input[name="_next"]');
-          if (!nextField) {
-            nextField = document.createElement('input');
-            nextField.type = 'hidden';
-            nextField.name = '_next';
-            form.appendChild(nextField);
-          }
-          nextField.value = window.location.href.split('?')[0] + '?submitted=true';
-          form.submit();
-        }
-
-        function tryFormSubmitAjax() {
-          fetch(PRIMARY_ENDPOINT, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json'
-            },
-            body: JSON.stringify(payload)
-          })
-            .then(function (response) {
-              return response.json().then(function (data) {
-                return { status: response.status, ok: response.ok, body: data };
-              }).catch(function () {
-                return { status: response.status, ok: response.ok, body: {} };
-              });
-            })
-            .then(function (res) {
-              if (res.ok && (res.body.success === 'true' || res.body.success === true || res.status === 200)) {
-                handleSuccess(res.body.message);
-              } else {
-                submitNativeFormSubmit();
+        })
+          .then(function (response) {
+            return response.text().then(function (rawText) {
+              var data = null;
+              try {
+                data = JSON.parse(rawText);
+              } catch (err) {
+                data = null;
               }
-            })
-            .catch(function () {
-              submitNativeFormSubmit();
+              return { status: response.status, ok: response.ok, body: data };
             });
-        }
-
-        var isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
-
-        if (isHttp) {
-          fetch(FALLBACK_ENDPOINT, {
-            method: 'POST',
-            body: formData,
-            headers: { 'Accept': 'application/json' }
           })
-            .then(function (response) {
-              return response.json().then(function (data) {
-                return { status: response.status, ok: response.ok, body: data };
-              }).catch(function () {
-                return { status: response.status, ok: response.ok, body: {} };
-              });
-            })
-            .then(function (res) {
-              if (res.ok && res.body.ok) {
-                handleSuccess(res.body.message);
-              } else {
-                tryFormSubmitAjax();
-              }
-            })
-            .catch(function () {
-              tryFormSubmitAjax();
-            });
-        } else {
-          tryFormSubmitAjax();
-        }
+          .then(function (res) {
+            if (res.ok && res.body && res.body.ok === true) {
+              setStatus(true, res.body.message || 'Thank you! Your enquiry has been received. Our team will contact you shortly.');
+              form.reset();
+              resetButton();
+            } else {
+              var errMsg = (res.body && res.body.message)
+                ? res.body.message
+                : 'Unable to send enquiry right now. Please contact us directly at ' + PHONE + ' or ' + TARGET_EMAIL + '.';
+              setStatus(false, errMsg);
+              resetButton();
+            }
+          })
+          .catch(function () {
+            setStatus(false, 'Unable to send enquiry. Please contact us directly at ' + PHONE + ' or ' + TARGET_EMAIL + '.');
+            resetButton();
+          });
       });
     });
 
-    // Check if redirected after native submission
+    // Check if redirected after native non-AJAX submission
     if (window.location.search.indexOf('submitted=true') !== -1 || window.location.search.indexOf('status=success') !== -1) {
       forms.forEach(function (f) {
         var sb = f.querySelector('.form-status') || f.querySelector('#ok');
         if (sb) {
           sb.textContent = 'Thank you! Your enquiry has been received. Our team will contact you shortly.';
           sb.className = 'form-status text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 p-3 rounded-md mt-3 block text-center';
+          sb.style.display = 'block';
+        }
+      });
+    } else if (window.location.search.indexOf('submitted=error') !== -1) {
+      forms.forEach(function (f) {
+        var sb = f.querySelector('.form-status') || f.querySelector('#ok');
+        if (sb) {
+          sb.textContent = 'Unable to send enquiry right now. Please contact us directly at ' + PHONE + ' or ' + TARGET_EMAIL + '.';
+          sb.className = 'form-status text-xs font-semibold text-red-600 bg-red-50 border border-red-200 p-3 rounded-md mt-3 block text-center';
           sb.style.display = 'block';
         }
       });

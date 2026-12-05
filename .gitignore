@@ -1,0 +1,6 @@
+# Protect local enquiry data files & error logs from accidental commits
+storage/*.json
+storage/*.csv
+storage/*.log
+!storage/.htaccess
+!storage/index.php
